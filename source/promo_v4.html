@@ -1,0 +1,504 @@
+<!doctype html><meta charset="utf-8">
+<style>
+@font-face { font-family: "Druk Wide"; src: url("assets/fonts/DrukWideBold.woff2") format("woff2"); font-weight: 700; }
+@font-face { font-family: "Futura Sub"; src: url("assets/fonts/FuturaBoldItalic.woff2") format("woff2"); font-weight: 700; font-style: italic; }
+@font-face { font-family: "Instrument Serif"; src: url("assets/fonts/InstrumentSerif-Italic.woff2") format("woff2"); font-style: italic; }
+html, body { margin: 0; background: #0d0c0a; overflow: hidden; }
+canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// Rehami promo 9:16 (BM) v4: fast start (VO from frame 0, no lead-in), the desk scene from the first promo with the
+// water reminder in the empty space on top pointing at the empty glass, a quick zoom into the monitor, then the app
+// nearly full frame with lots of motion: tap sparks + emoji bursts, circle reveals from the tapped button, window bounce,
+// idle float, colour mood glows, floating dust, the HQ Yui logo for the app's loading intro, and a drawn ring on the end card.
+// No captions or key-word pops (Yui, 2026-12-01). End card fonts unchanged.
+const W = 1080, H = 1920, g = document.getElementById('c').getContext('2d');
+const Y = '#FFD700', INK = '#000', DUR = 33.6;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const out3 = p => 1 - Math.pow(1 - p, 3);
+const io = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+const back = p => { const c = 1.7; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+const elastic = p => p === 0 || p === 1 ? p : Math.pow(2, -10 * p) * Math.sin((p * 10 - .75) * (2 * Math.PI / 3)) + 1;
+const life = (t, a, b, inD = .3, outD = .25) => Math.min(out3(seg(t, a, a + inD)), 1 - io(seg(t, b - outD, b)));
+const lerp = (a, b, p) => a + (b - a) * p;
+function prng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---------- assets ----------
+const IMG = {}, R = {};
+const names = ['home_dark', 'setup_light_work', 'setup_deep', 'setup_selami', 'lunch', 'home_dark_running', 'home_light_running',
+  'call_sayang', 'call_abangku', 'call_broski'];
+for (let i = 0; i < 36; i++) names.push('clock_' + String(i).padStart(2, '0'));
+const load = (k, src) => new Promise(r => { const im = new Image(); im.onload = () => { IMG[k] = im; r(); }; im.onerror = r; im.src = src; });
+const FONTS = ['700 40px "Druk Wide"', 'italic 700 40px "Futura Sub"', 'italic 40px "Instrument Serif"'];
+window.ready = Promise.all([
+  ...names.map(n => load(n, 'shots/ms2/' + n + '.png')),
+  load('icon', 'assets/icon.png'), load('logo', 'assets/yui_logo.png'),
+  fetch('shots/ms2/rects.json').then(r => r.json()).then(j => Object.assign(R, j)),
+  ...FONTS.map(f => document.fonts.load(f)),
+]);
+window.fontStatus = () => [...document.fonts].map(f => f.family + ' ' + f.style + ' ' + f.weight + ': ' + f.status);
+
+// ---------- brand text (end card only) ----------
+function txt(s, x, y, { font = 'druk', size = 80, color = '#fff', align = 'center', alpha = 1, scale = 1, outline = true, blur = 0 } = {}) {
+  if (alpha <= 0) return;
+  g.save(); g.globalAlpha = alpha; g.translate(x, y); g.scale(scale, scale);
+  g.font = font === 'druk' ? `700 ${size}px "Druk Wide"` : font === 'futura' ? `italic 700 ${size}px "Futura Sub"` : `italic ${size}px "Instrument Serif"`;
+  g.textAlign = align; g.textBaseline = 'alphabetic';
+  if (blur) g.filter = `blur(${blur}px)`;
+  if (outline) { g.fillStyle = 'rgba(0,0,0,.55)'; g.fillText(s, 0, size * .11); g.lineJoin = 'round'; g.lineWidth = size * .14; g.strokeStyle = INK; g.strokeText(s, 0, 0); }
+  g.fillStyle = color; g.fillText(s, 0, 0);
+  g.restore();
+}
+function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+const EMO = '"Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+
+// ---------- fun layer: particles ----------
+function star(x, y, r, rot) {
+  g.save(); g.translate(x, y); g.rotate(rot); g.beginPath();
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rad = i % 2 ? r * .38 : r; g.lineTo(Math.cos(a) * rad, Math.sin(a) * rad); }
+  g.closePath(); g.fill(); g.restore();
+}
+// radial burst of emoji (glyph) or yellow sparkle stars from (x, y), seeded so every render is identical
+function burst(t, t0, x, y, { glyph = null, n = 10, speed = 560, dur = .95, size = 52, grav = 700, seed = 1, color = Y } = {}) {
+  const p = t - t0; if (p < 0 || p > dur) return;
+  const r = prng(seed * 7919 + 13);
+  g.save();
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * Math.PI * 2 + r() * .7, sp = speed * (.55 + .6 * r()), sc = .65 + .6 * r(), spin = (r() - .5) * 6;
+    const travel = sp * (1 - Math.exp(-p * 5)) * .45;        // fast out, then floats
+    const xx = x + Math.cos(ang) * travel, yy = y + Math.sin(ang) * travel + .5 * grav * p * p;
+    const a = 1 - Math.pow(p / dur, 2.2);
+    const pop = p < .14 ? out3(p / .14) : 1;
+    g.globalAlpha = a;
+    if (glyph) {
+      g.save(); g.translate(xx, yy); g.rotate(spin * p * .4); g.scale(sc * pop, sc * pop);
+      g.font = `${size}px ${EMO}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(glyph, 0, 0); g.restore();
+    } else { g.fillStyle = i % 3 === 0 ? '#fff' : color; star(xx, yy, size * .32 * sc * pop, spin * p); }
+  }
+  g.restore();
+}
+// emoji raining down from the top of the frame
+function rain(t, t0, glyph, { n = 14, dur = 2.2, size = 64, seed = 3 } = {}) {
+  const p = t - t0; if (p < 0 || p > dur) return;
+  const r = prng(seed * 104729);
+  g.save(); g.font = `${size}px ${EMO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < n; i++) {
+    const x = 70 + r() * 940, delay = r() * .8, sp = 900 + r() * 700, rot = (r() - .5) * 3, sc = .7 + .6 * r();
+    const q = p - delay; if (q < 0) continue;
+    const y = -80 + sp * q + 350 * q * q;
+    if (y > H + 100) continue;
+    g.globalAlpha = 1 - seg(p, dur - .4, dur);
+    g.save(); g.translate(x + Math.sin(q * 5 + i) * 20, y); g.rotate(rot * q); g.scale(sc, sc); g.fillText(glyph, 0, 0); g.restore();
+  }
+  g.restore();
+}
+// expanding ring (tap ripple / pulse)
+function ring(t, t0, x, y, { r0 = 30, r1 = 120, dur = .5, width = 6, color = '255,255,255' } = {}) {
+  const p = seg(t, t0, t0 + dur); if (t < t0 || p >= 1) return;
+  g.save(); g.strokeStyle = `rgba(${color},${.9 * (1 - p)})`; g.lineWidth = width * (1 - p * .6);
+  g.beginPath(); g.arc(x, y, lerp(r0, r1, out3(p)), 0, Math.PI * 2); g.stroke(); g.restore();
+}
+// floating dust specks drifting up, everywhere, all the time
+const DUST = []; { const r = prng(99); for (let i = 0; i < 46; i++) DUST.push([r() * W, r() * H, 1.5 + r() * 3.5, 18 + r() * 40, r() * 6.28, .15 + r() * .35]); }
+function dust(t) {
+  g.save();
+  for (const [x, y, s, v, ph, a] of DUST) {
+    const yy = ((y - v * t) % H + H) % H, xx = x + Math.sin(t * .8 + ph) * 18;
+    g.globalAlpha = a * (.6 + .4 * Math.sin(t * 2 + ph)); g.fillStyle = '#ffe28a';
+    g.beginPath(); g.arc(xx, yy, s, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+}
+// colour mood glows behind everything (like the first promo): gold, mint while focusing, rose at lunch, lilac for the call names
+const MOODS = [[-1, 12.9, '255,200,60'], [12.9, 18.9, '120,230,190'], [18.9, 22.0, '255,120,100'], [22.0, 24.9, '255,215,120'], [24.9, 30.2, '200,170,255'], [30.2, 40, '255,200,60']];
+function moods(t) {
+  for (const [a, b, col] of MOODS) {
+    const al = Math.min(seg(t, a - .3, a + .3), 1 - seg(t, b - .3, b + .3));
+    if (al <= 0) continue;
+    for (let k = 0; k < 2; k++) {
+      const bx = 540 + Math.sin(t * (.45 + k * .2) + k * 2) * 330, by = 960 + Math.cos(t * (.36 + k * .17) + k) * 520;
+      const gr = g.createRadialGradient(bx, by, 30, bx, by, 760);
+      gr.addColorStop(0, `rgba(${col},${.13 * al})`); gr.addColorStop(1, `rgba(${col},0)`);
+      g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    }
+  }
+}
+
+// ---------- desk scene (from the first promo) ----------
+const CODE = [];
+{ const r = prng(7), cols = ['rgba(251,246,238,.30)', 'rgba(255,216,74,.55)', 'rgba(134,232,189,.45)', 'rgba(201,177,255,.45)', 'rgba(251,246,238,.18)'];
+  for (let i = 0; i < 80; i++) { let x = 206 + Math.floor(r() * 4) * 34; const y = 880 + i * 34; const n = 1 + Math.floor(r() * 3);
+    for (let k = 0; k < n; k++) { const w = 40 + r() * 200; CODE.push([x, y, w, cols[Math.floor(r() * cols.length)]]); x += w + 18; if (x > 860) break; } } }
+const MON = { x: 176, y: 846, w: 728, h: 418, cx: 540, cy: 1055 };
+const GLASS = { cx: 183, top: 1236, bot: 1397 };
+const pad2 = n => String(n).padStart(2, '0');
+const TYPE_END = 1.55;
+// the water level in the glass rises as the drops land
+const water = t => .62 * out3(seg(t, .95, 1.7));
+function desk(t) {
+  const gl = .75 + .25 * Math.sin(t * 9);
+  const sg = g.createRadialGradient(540, 1060, 20, 540, 1060, 640);
+  sg.addColorStop(0, `rgba(255,240,184,${.24 * gl})`); sg.addColorStop(1, 'rgba(255,240,184,0)');
+  g.fillStyle = sg; g.fillRect(-200, 500, 1480, 1200);
+  const dg = g.createLinearGradient(0, 1397, 0, 1920);
+  dg.addColorStop(0, '#211d18'); dg.addColorStop(.35, '#15130f'); dg.addColorStop(1, '#0b0a08');
+  g.fillStyle = dg; g.fillRect(-400, 1397, 1880, 900);
+  g.fillStyle = 'rgba(255,216,74,.18)'; g.fillRect(-400, 1397, 1880, 3);
+  g.fillStyle = '#1b1917'; g.fillRect(500, 1290, 80, 96);
+  rr(390, 1376, 300, 24, 12); g.fillStyle = '#262321'; g.fill();
+  rr(150, 820, 780, 470, 30); g.fillStyle = '#1b1917'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(255,243,226,.10)'; g.stroke();
+  const scr = g.createLinearGradient(0, 846, 0, 1264); scr.addColorStop(0, '#2c2618'); scr.addColorStop(1, '#14110c');
+  rr(MON.x, MON.y, MON.w, MON.h, 14); g.fillStyle = scr; g.fill();
+  g.save(); rr(MON.x, MON.y, MON.w, MON.h, 14); g.clip();
+  const off = io(Math.min(t, TYPE_END) / TYPE_END) * 1700;           // code flies past while they type
+  for (const [x, y, w, c] of CODE) { const yy = y - off; if (yy < 830 || yy > 1270) continue; rr(x, yy, w, 14, 7); g.fillStyle = c; g.fill(); }
+  if (t < TYPE_END && Math.floor(t * 6) % 2 === 0) { g.fillStyle = Y; g.fillRect(560, 1200, 12, 22); }   // blinking caret
+  const dim = .62 * out3(seg(t, 1.4, 1.7));
+  if (dim > 0) { g.fillStyle = `rgba(0,0,0,${dim})`; g.fillRect(MON.x, MON.y, MON.w, MON.h); }
+  g.restore();
+  // keyboard: two keys light per stroke, the whole board shakes a hair while typing
+  const kshake = t < TYPE_END ? Math.sin(t * 70) * 1.5 : 0;
+  g.save(); g.translate(kshake, 0);
+  rr(170, 1452, 740, 214, 26); g.fillStyle = '#1b1917'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(255,243,226,.10)'; g.stroke();
+  const step = Math.floor(t * 14), on = t < TYPE_END ? [(step * 29 + 7) % 48, (step * 17 + 31) % 48] : [];
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 12; c++) {
+    const lit = on.includes(r * 12 + c);
+    rr(196 + c * 58 + (r % 2) * 14, 1476 + r * 46 + (lit ? 3 : 0), 46, 36, 9); g.fillStyle = lit ? Y : '#2a2623'; g.fill();
+  }
+  g.restore();
+  // the glass: wobbles when the reminder points at it, then fills with water
+  const wob = t > .8 && t < 1.9 ? Math.sin((t - .8) * 26) * .06 * (1 - seg(t, .8, 1.9)) : 0;
+  g.save(); g.translate(GLASS.cx, GLASS.bot); g.rotate(wob); g.translate(-GLASS.cx, -GLASS.bot);
+  const hl = life(t, .7, 2.0, .25, .3);
+  if (hl > 0) { const hg = g.createRadialGradient(GLASS.cx, 1316, 10, GLASS.cx, 1316, 190); hg.addColorStop(0, `rgba(120,200,255,${.35 * hl})`); hg.addColorStop(1, 'rgba(120,200,255,0)'); g.fillStyle = hg; g.fillRect(0, 1100, 400, 420); }
+  const lv = water(t);
+  if (lv > 0) {
+    const yTop = lerp(GLASS.bot - 6, GLASS.top + 10, lv), f = (y) => lerp(134, 120, (GLASS.bot - y) / (GLASS.bot - GLASS.top)), f2 = (y) => lerp(232, 246, (GLASS.bot - y) / (GLASS.bot - GLASS.top));
+    const sl = Math.sin(t * 12) * 4;
+    g.beginPath(); g.moveTo(f(yTop) + 4, yTop + sl); g.lineTo(f2(yTop) - 4, yTop - sl); g.lineTo(229, GLASS.bot - 4); g.lineTo(137, GLASS.bot - 4); g.closePath();
+    g.fillStyle = 'rgba(110,190,255,.55)'; g.fill();
+  }
+  g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(120, 1236); g.lineTo(246, 1236); g.lineTo(232, 1397); g.lineTo(134, 1397); g.closePath();
+  g.fillStyle = 'rgba(251,246,238,.04)'; g.fill(); g.lineWidth = 5; g.strokeStyle = hl > 0 ? `rgba(160,215,255,${.34 + .5 * hl})` : 'rgba(251,246,238,.34)'; g.stroke();
+  g.lineCap = 'round';
+  g.beginPath(); g.moveTo(126, 1244); g.lineTo(240, 1244); g.lineWidth = 4; g.strokeStyle = 'rgba(255,240,184,.55)'; g.stroke();
+  g.restore();
+  rr(770, 1316, 210, 81, 18); g.fillStyle = '#262321'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(251,246,238,.18)'; g.stroke();
+  rr(758, 1296, 234, 34, 14); g.fillStyle = '#332f2c'; g.fill(); g.strokeStyle = 'rgba(251,246,238,.20)'; g.stroke();
+  rr(846, 1282, 58, 18, 9); g.fillStyle = '#b98a1c'; g.fill();
+  g.fillStyle = Y; g.beginPath(); g.arc(540, 806, 7 + 3 * gl, 0, Math.PI * 2); g.fill();
+}
+// clock above the monitor races 09:00 -> 17:47
+function deskClock(t, alpha) {
+  if (alpha <= 0) return;
+  const m = Math.floor(lerp(540, 17 * 60 + 47, Math.pow(seg(t, 0, TYPE_END), 1.6)));
+  const tick = Math.floor(t * 14) !== Math.floor((t - 1 / 30) * 14) && t < TYPE_END ? 1.04 : 1;
+  txt(`${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`, W / 2, 712, { size: 96, color: '#fff', alpha, scale: tick });
+  txt('PETANG DAH NI', W / 2, 772, { font: 'futura', size: 34, color: Y, alpha: alpha * out3(seg(t, 1.2, 1.4)) });
+}
+// the reminder in the empty space up top points at the empty glass: a dashed arrow draws down and drops fall into it
+const ARROW = [[250, 560], [40, 900], [183, 1200]];   // quadratic: start (card), control, end (glass mouth)
+const qpt = (p) => { const [a, c, b] = ARROW; const u = 1 - p; return [u * u * a[0] + 2 * u * p * c[0] + p * p * b[0], u * u * a[1] + 2 * u * p * c[1] + p * p * b[1]]; };
+function pointer(t) {
+  const draw = out3(seg(t, .5, .85)), al = 1 - seg(t, 1.7, 1.95);
+  if (draw <= 0 || al <= 0) return;
+  g.save(); g.globalAlpha = al; g.strokeStyle = 'rgba(160,215,255,.9)'; g.lineWidth = 7; g.lineCap = 'round'; g.setLineDash([2, 22]);
+  g.lineDashOffset = -t * 120;
+  g.beginPath(); for (let i = 0; i <= 40 * draw; i++) { const [x, y] = qpt(i / 40); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+  g.setLineDash([]);
+  // drops travel the path into the glass
+  g.font = `46px ${EMO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const d0 of [.7, .85, 1.0, 1.15]) {
+    const p = seg(t, d0, d0 + .45); if (p <= 0 || p >= 1) continue;
+    const [x, y] = qpt(io(p)); g.fillText('💧', x, y);
+  }
+  g.restore();
+  for (const [i, d0] of [.7, .85, 1.0, 1.15].entries()) ring(t, d0 + .45, GLASS.cx, GLASS.top + 20, { r0: 20, r1: 90, dur: .4, width: 5, color: '160,215,255' });
+}
+
+// ---------- the app window ----------
+const WIN = { x: 60, y: 42, w: 960, h: 1836 };
+const WC = { x: WIN.x + WIN.w / 2, y: WIN.y + WIN.h / 2 };
+const S = WIN.w / 460;
+const C0 = { cx: 230, cy: 440, z: 1 };
+function toScreen(px, py) { return [WIN.x + WIN.w / 2 + (px - 230) * S, WIN.y + WIN.h / 2 + (py - 440) * S]; }
+const MINI = .205, ZA = 1.95, ZB = 2.65;
+const zoomP = t => io(seg(t, ZA, ZB));
+function zoomXform(t) { const p = zoomP(t); return { s: Math.exp(lerp(Math.log(MINI), 0, p)), cx: 540, cy: lerp(MON.cy, WC.y, p) }; }
+
+function screenAt(t) {
+  if (t < 7.2) return 'home_dark';
+  if (t < 8.55) return 'logo';
+  if (t < 9.35) return 'setup_light_work';
+  if (t < 10.3) return 'setup_deep';
+  if (t < 13.0) return 'setup_selami';
+  if (t < 18.9) return 'clock_' + String(Math.floor((t - 13.0) * 12) % 36).padStart(2, '0');
+  if (t < 22.0) return 'lunch';
+  if (t < 23.35) return 'home_dark_running';
+  if (t < 24.9) return 'home_light_running';
+  if (t < 26.95) return 'call_sayang';
+  if (t < 27.95) return 'call_abangku';
+  return 'call_broski';
+}
+const CUTS = [13.0, 18.9, 22.0, 24.9];
+// screen changes caused by a tap open as a circle from the tapped button
+const REVEALS = [[9.35, 'deep'], [10.3, 'selami'], [26.95, 'callAbangku'], [27.95, 'callBroski']];
+const TAPS = [[7.05, 'goFocus', '🚀'], [8.85, 'light', '☕'], [9.35, 'deep', '🧠'], [10.3, 'selami', '🌊'], [20.6, 'eat', '😋'], [23.05, 'themeHome', null],
+  [25.75, 'callSayang', '💛'], [26.95, 'callAbangku', '💪'], [27.95, 'callBroski', '🤙']];
+
+// the app's own loading intro, rebuilt with the HQ Yui logo (F:\Senpai Assets 2026\logo png\yui-removebg.png)
+function logoIntro(t) {
+  const p = t - 7.2;
+  g.fillStyle = 'rgb(6,4,7)'; g.fillRect(WIN.x, WIN.y, WIN.w, WIN.h);
+  const im = IMG.logo; if (!im) return;
+  const sx = 375, sy = 164, sw = 1332, sh = 1763, w = 560, h = w * sh / sw;
+  const s = .78 + .22 * elastic(seg(p, 0, .7));
+  const cx = WC.x, cy = WC.y - 90;
+  const gl = g.createRadialGradient(cx, cy, 20, cx, cy, 520); gl.addColorStop(0, `rgba(255,215,0,${.18 + .08 * Math.sin(p * 14)})`); gl.addColorStop(1, 'rgba(255,215,0,0)');
+  g.fillStyle = gl; g.fillRect(WIN.x, WIN.y, WIN.w, WIN.h);
+  // glitch: for the first beats, horizontal slices jump sideways
+  const glitch = p < .35 || (p > .62 && p < .7);
+  g.save(); g.translate(cx, cy); g.scale(s, s);
+  if (glitch) {
+    const r = prng(Math.floor(p * 30) + 5);
+    for (let i = 0; i < 9; i++) { const y0 = i * sh / 9, dx = (r() - .5) * 60; g.drawImage(im, sx, sy + y0, sw, sh / 9, -w / 2 + dx, -h / 2 + y0 * h / sh, w, h / 9 + 1); }
+  } else g.drawImage(im, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+  g.restore();
+  // loading bar + boot line, like the app
+  const bw = 420, by = cy + h / 2 * s + 70;
+  rr(cx - bw / 2, by, bw, 8, 4); g.fillStyle = 'rgba(255,255,255,.12)'; g.fill();
+  rr(cx - bw / 2, by, bw * io(seg(p, .1, 1.1)), 8, 4); g.fillStyle = Y; g.fill();
+  g.fillStyle = 'rgba(251,246,238,.6)'; g.font = '600 22px Consolas, "Cascadia Mono", monospace'; g.textAlign = 'center';
+  g.fillText('YUI DEV CYBERPUNK // BOOTING_SEQ 101', cx, by + 50);
+}
+function drawShot(name) {
+  if (name === 'logo') return logoIntro(T);
+  const im = IMG[name]; if (!im) return;
+  const [x, y] = toScreen(0, 0);
+  g.drawImage(im, x, y, 460 * S, 880 * S);
+}
+let T = 0;
+// how the window sits right now: zoom from the monitor, idle float, a squash bounce on every tap, the lunch shake, the outro shrink
+function winXform(t) {
+  const z = zoomXform(t), zp = zoomP(t);
+  let bump = 0;
+  for (const [tt] of TAPS) { const d = t - tt; if (d >= 0 && d < .45) bump -= .018 * Math.sin(d / .45 * Math.PI) * (1 - d / .45 * .5); }
+  const outro = 1 - .06 * io(seg(t, 29.9, 30.35));
+  const s = z.s * outro * (.9 + .1 * out3(seg(t, 1.55, 1.85))) * (1 + bump);
+  const shake = t > 19.0 && t < 19.7 ? Math.sin(t * 90) * 10 * (1 - seg(t, 19.0, 19.7)) : 0;
+  const bob = Math.sin(t * 1.7) * 6 * zp, rot = Math.sin(t * .95) * .004 * zp;
+  return { x: z.cx + shake, y: z.cy + bob, s, rot };
+}
+function applyWin(w) { g.translate(w.x, w.y); g.rotate(w.rot); g.scale(w.s, w.s); g.translate(-WC.x, -WC.y); }
+function drawWindow(t) {
+  const a = Math.min(out3(seg(t, 1.55, 1.85)), 1 - io(seg(t, 29.9, 30.35)));
+  if (a <= 0) return;
+  const w = winXform(t);
+  g.save(); applyWin(w); g.globalAlpha = a;
+  const lunchPulse = t > 18.9 && t < 21.9 ? .5 + .5 * Math.sin((t - 18.9) * 9) : 0;
+  const glow = g.createRadialGradient(WC.x, WC.y, 80, WC.x, WC.y, 1100);
+  glow.addColorStop(0, lunchPulse ? `rgba(255,110,90,${.12 + .16 * lunchPulse})` : 'rgba(255,215,0,.15)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = glow; g.fillRect(WC.x - 1400, WC.y - 1400, 2800, 2800);
+  rr(WIN.x - 4, WIN.y - 4, WIN.w + 8, WIN.h + 8, 64); g.fillStyle = 'rgba(255,243,226,.14)'; g.fill();
+  g.save(); rr(WIN.x, WIN.y, WIN.w, WIN.h, 60); g.clip();
+  g.fillStyle = '#11100e'; g.fillRect(WIN.x, WIN.y, WIN.w, WIN.h);
+  const cur = screenAt(t);
+  const rv = REVEALS.find(([tt]) => t >= tt && t < tt + .4);
+  if (rv) {
+    drawShot(screenAt(rv[0] - .01));
+    const [sx, sy] = toScreen(R[rv[1]].x, R[rv[1]].y);
+    g.save(); g.beginPath(); g.arc(sx, sy, io(seg(t, rv[0], rv[0] + .4)) * 2100, 0, Math.PI * 2); g.clip(); drawShot(cur); g.restore();
+  } else {
+    let prev = null, mix = 1;
+    for (const k of CUTS) if (t >= k && t < k + .3) { prev = screenAt(k - .01); mix = io(seg(t, k, k + .3)); }
+    if (prev) drawShot(prev);
+    g.globalAlpha = a * mix; drawShot(cur); g.globalAlpha = a;
+  }
+  if (t >= 8.2 && t < 8.55) {
+    const p = io(seg(t, 8.2, 8.55));
+    g.save(); g.beginPath(); g.arc(WC.x, WIN.y + WIN.h * .46, p * 1300, 0, Math.PI * 2); g.clip(); drawShot('setup_light_work'); g.restore();
+  }
+  if (t >= 23.35 && t < 23.95) {
+    const p = io(seg(t, 23.35, 23.95));
+    const [sx, sy] = toScreen(R.themeHome.x, R.themeHome.y);
+    g.save(); g.beginPath(); g.arc(sx, sy, p * 2300, 0, Math.PI * 2); g.clip();
+    g.fillStyle = '#f6f2ea'; g.fillRect(WIN.x, WIN.y, WIN.w, WIN.h); drawShot('home_light_running'); g.restore();
+  }
+  // a shine sweeps across the glass when the window lands
+  const sw = seg(t, 2.55, 3.15);
+  if (sw > 0 && sw < 1) {
+    const x = lerp(WIN.x - 400, WIN.x + WIN.w + 400, io(sw));
+    const sg = g.createLinearGradient(x - 160, 0, x + 160, 0); sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(.5, 'rgba(255,255,255,.16)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = sg; g.fillRect(WIN.x, WIN.y, WIN.w, WIN.h);
+  }
+  g.restore(); g.restore();
+}
+
+// fun bits glued to the app (drawn with the window's transform so they stick to the buttons)
+const FINGER_ON = [[6.35, 12.4], [19.9, 21.3], [22.35, 23.6], [25.2, 28.5]];
+const FR = 34;
+function appFx(t) {
+  if (t < ZB) return;
+  const w = winXform(t);
+  g.save(); applyWin(w);
+  // greeting: a wave and sparkles next to "Hai, Yui", a pulse around the avatar
+  ring(t, 3.0, 540, 822, { r0: 90, r1: 190, dur: .7, width: 8, color: '255,215,0' });
+  ring(t, 3.35, 540, 822, { r0: 90, r1: 190, dur: .7, width: 6, color: '255,215,0' });
+  burst(t, 3.1, 660, 1045, { glyph: '👋', n: 5, speed: 420, size: 60, grav: 200, seed: 21 });
+  burst(t, 3.15, 540, 1045, { n: 12, speed: 700, size: 40, grav: 300, seed: 22 });
+  burst(t, 5.0, 540, 1760, { n: 10, speed: 600, size: 36, grav: 200, seed: 23 });   // "Ayuh fokus sekarang" sparkle before the tap
+  // taps: ripple, sparks, emoji
+  for (const [i, [tt, key, emo]] of TAPS.entries()) {
+    const [x, y] = toScreen(R[key].x, R[key].y);
+    ring(t, tt, x, y, { r0: FR, r1: FR + 90, dur: .5, width: 6 });
+    ring(t, tt + .08, x, y, { r0: FR, r1: FR + 150, dur: .55, width: 4, color: '255,215,0' });
+    burst(t, tt, x, y, { n: 9, speed: 640, size: 40, grav: 400, seed: 40 + i });
+    if (emo) burst(t, tt + .03, x, y, { glyph: emo, n: 6, speed: 520, size: 64, grav: 650, seed: 60 + i });
+  }
+  // theme switch: sun rays from the button
+  { const [x, y] = toScreen(R.themeHome.x, R.themeHome.y), p = seg(t, 23.35, 24.0);
+    if (p > 0 && p < 1) { g.save(); g.strokeStyle = `rgba(255,215,0,${1 - p})`; g.lineWidth = 10; g.lineCap = 'round';
+      for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6 + p; g.beginPath(); g.moveTo(x + Math.cos(a) * (40 + 200 * p), y + Math.sin(a) * (40 + 200 * p)); g.lineTo(x + Math.cos(a) * (80 + 330 * p), y + Math.sin(a) * (80 + 330 * p)); g.stroke(); }
+      g.restore(); }
+    burst(t, 23.4, x, y, { glyph: '☀️', n: 6, speed: 500, size: 70, grav: 600, seed: 81 }); }
+  // the finger
+  const on = FINGER_ON.find(([a, b]) => t >= a - .3 && t <= b + .3);
+  if (on) {
+    const al = life(t, on[0], on[1], .25, .3);
+    let pos = null;
+    for (let i = 0; i < TAPS.length; i++) {
+      const [tt, key] = TAPS[i], prev = TAPS[i - 1];
+      if (t <= tt) {
+        const from = prev && prev[0] >= on[0] - .5 ? R[prev[1]] : { x: R[key].x + 60, y: R[key].y + 160 };
+        const p = io(seg(t, tt - .55, tt - .05));
+        pos = { x: lerp(from.x, R[key].x, p), y: lerp(from.y, R[key].y, p) - Math.sin(p * Math.PI) * 30 };   // little hop between buttons
+        break;
+      }
+      if (!TAPS[i + 1] || t < TAPS[i + 1][0] - .55) pos = { x: R[key].x, y: R[key].y };
+    }
+    if (pos && al > 0) {
+      const [x, y] = toScreen(pos.x, pos.y);
+      const press = TAPS.find(([tt]) => Math.abs(t - tt) < .12) ? .74 : 1;
+      const hide = 1 - Math.min(seg(t, 7.2, 7.32), 1 - seg(t, 8.45, 8.6));   // no finger over the loading logo
+      g.save(); g.globalAlpha = al * hide;
+      g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 22; g.shadowOffsetY = 8;
+      g.fillStyle = 'rgba(255,255,255,.94)'; g.beginPath(); g.arc(x, y, FR * press, 0, Math.PI * 2); g.fill();
+      g.shadowColor = 'transparent'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.25)'; g.stroke();
+      g.restore();
+    }
+  }
+  g.restore();
+}
+
+// ---------- Rehami's reminder card ----------
+function card(t, a, b, emoji, title, body, { cx = W / 2, cy = H / 2, w = 600, scaleUp = 1.5, fx = null } = {}) {
+  const al = life(t, a, b, .2, .25);
+  if (al <= 0) return;
+  const h = 112;
+  const pop = (.55 + .45 * elastic(seg(t, a, a + .6))) * (1 - .08 * io(seg(t, b - .25, b)));
+  let rot = 0, sy = 1;
+  if (fx === 'wiggle') rot = Math.sin((t - a) * 22) * .05 * (1 - seg(t, a + .2, a + 1.0));
+  if (fx === 'blink') { const q = (t - a - .45) % .9; sy = q > 0 && q < .14 ? 1 - .75 * Math.sin(q / .14 * Math.PI) : 1; }
+  g.save(); g.globalAlpha = al; g.translate(cx, cy); g.rotate(rot); g.scale(scaleUp * pop, scaleUp * pop * sy); g.translate(-w / 2, -h / 2);
+  g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 36; g.shadowOffsetY = 12;
+  rr(0, 0, w, h, 30); g.fillStyle = '#1b1917'; g.fill(); g.shadowColor = 'transparent';
+  g.lineWidth = 2; g.strokeStyle = `rgba(255,215,0,${.25 + .35 * (1 - seg(t, a, a + .8))})`; g.stroke();
+  // the icon bounces on its own
+  const ib = 1 + .25 * Math.max(0, Math.sin((t - a) * 9)) * (1 - seg(t, a, a + 1.2));
+  g.save(); g.translate(48, h / 2); g.scale(ib, ib);
+  if (emoji === 'icon' && IMG.icon) g.drawImage(IMG.icon, -26, -26, 52, 52);
+  else { g.font = `44px ${EMO}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(emoji, 0, 2); }
+  g.restore();
+  g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+  const parts = title.split(/(Sayang|Broski)/);
+  let tx = 96; g.fillStyle = '#fbf6ee';
+  for (const p of parts) {
+    if (!p) continue;
+    g.font = /^(Sayang|Broski)$/.test(p) ? 'italic 300 25px "Segoe UI Variable Display", "Segoe UI", sans-serif' : '800 25px "Segoe UI Variable Display", "Segoe UI", sans-serif';
+    g.fillText(p, tx, 50); tx += g.measureText(p).width;
+  }
+  g.fillStyle = 'rgba(251,246,238,.66)'; g.font = '500 20px "Segoe UI Variable Text", "Segoe UI", sans-serif'; g.fillText(body, 96, 82);
+  // a thin countdown line along the bottom, like a real notification
+  const k = 1 - seg(t, a, b); rr(30, h - 7, (w - 60) * k, 4, 2); g.fillStyle = 'rgba(255,215,0,.7)'; g.fill();
+  g.restore();
+}
+function scrim(t, a, b, alpha = .5) {
+  const al = life(t, a, b, .22, .2) * alpha; if (al <= 0) return;
+  g.save(); g.translate(W / 2, H / 2); g.scale(1, .45); g.translate(-W / 2, -H / 2);
+  const sg = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, 620); sg.addColorStop(0, `rgba(0,0,0,${al})`); sg.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = sg; g.fillRect(0, H / 2 - 620, W, 1240); g.restore();
+}
+
+// ---------- end card ----------
+function arcPath(r, a0, a1) { g.beginPath(); g.arc(0, 0, r, (a0 - 90) * Math.PI / 180, (a1 - 90) * Math.PI / 180); }
+function endCard(t) {
+  const ea = life(t, 30.2, DUR, .5, .45);
+  if (ea <= 0) return;
+  const s = .7 + .3 * elastic(seg(t, 30.2, 30.9));
+  g.save(); g.globalAlpha = ea; g.translate(W / 2, 700);
+  // the Rehami signature ring draws itself around the icon (from the first promo)
+  g.lineCap = 'round'; g.strokeStyle = Y; g.lineWidth = 16; g.shadowColor = 'rgba(255,215,0,.6)'; g.shadowBlur = 30;
+  const d = io(seg(t, 30.35, 31.1));
+  if (d > 0) { arcPath(175, 70, lerp(70, 352, d)); g.stroke(); }
+  const dA = out3(seg(t, 30.95, 31.25)), dB = out3(seg(t, 31.1, 31.4));
+  if (dA > 0) { arcPath(175, 6, lerp(6, 32, dA)); g.stroke(); }
+  if (dB > 0) { arcPath(175, 42, lerp(42, 60, dB)); g.stroke(); }
+  g.shadowColor = 'transparent';
+  g.rotate(Math.sin(t * 2.2) * .03); g.scale(s, s);
+  if (IMG.icon) g.drawImage(IMG.icon, -110, -110, 220, 220);
+  g.restore();
+  burst(t, 30.3, W / 2, 700, { n: 16, speed: 900, size: 46, grav: 300, seed: 91 });
+  // brand fonts, unchanged
+  txt('REHAMI', W / 2, 980, { size: 130, color: Y, alpha: ea, blur: (1 - seg(t, 30.2, 30.5)) * 10, scale: .85 + .15 * back(seg(t, 30.2, 30.6)) });
+  txt('DOWNLOAD KAT GITHUB', W / 2, 1090, { font: 'futura', size: 52, alpha: life(t, 31.05, DUR, .35, .45) });
+  txt('github.com/yuix-ai/rehami-lite', W / 2, 1165, { font: 'serif', size: 44, alpha: life(t, 31.4, DUR, .35, .45), outline: false });
+}
+
+function render(t) {
+  T = t;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.filter = 'none'; g.globalAlpha = 1;
+  g.fillStyle = '#0d0c0a'; g.fillRect(0, 0, W, H);
+  moods(t);
+  dust(t);
+
+  // intro: desk from frame 0, glued to the window camera so the zoom flies into the monitor
+  const da = 1 - seg(t, ZA + .35, ZB - .05);
+  if (da > 0) {
+    const z = zoomXform(t), k = z.s / MINI, blur = Math.sin(Math.PI * zoomP(t)) * 7;
+    g.save(); g.globalAlpha = da;
+    g.translate(z.cx, z.cy); g.scale(k, k); g.translate(-MON.cx, -MON.cy);
+    if (blur > .3) g.filter = `blur(${blur}px)`;
+    desk(t); if (t < ZA) pointer(t);
+    g.restore(); g.filter = 'none';
+    deskClock(t, Math.min(out3(seg(t, 0, .12)), 1 - seg(t, 1.6, 1.9)));
+  }
+  // the first reminder sits in the empty space on top and points at the glass
+  card(t, .3, 1.95, '💧', 'Sayang. Minumlah air sikit', 'Setegukan dua pun jadi, sayang.', { cy: 470, scaleUp: 1.35 });
+  burst(t, .32, W / 2, 470, { glyph: '💧', n: 7, speed: 560, size: 54, grav: 900, seed: 5 });
+
+  drawWindow(t);
+  appFx(t);
+
+  // reminders while the timer runs, centred, each with its own little act
+  scrim(t, 14.9, 18.85); scrim(t, 28.6, 29.95);
+  card(t, 14.9, 16.45, '💧', 'Sayang. Minumlah air sikit', 'Setegukan dua pun jadi, sayang.');
+  burst(t, 14.95, W / 2, H / 2, { glyph: '💧', n: 9, speed: 640, size: 58, grav: 1100, seed: 7 });
+  card(t, 16.55, 17.65, '🧍', 'Bangunlah Sayang. Renggangkan badan', 'Bangun, pusing bahu dan jalan seminit.', { fx: 'wiggle' });
+  burst(t, 16.6, W / 2, H / 2, { glyph: '🙆', n: 5, speed: 600, size: 60, grav: 700, seed: 8 });
+  card(t, 17.75, 18.85, '👀', 'Mata dah penat tu, Sayang.', 'Pandang jauh kejap, 20 saat.', { fx: 'blink' });
+  burst(t, 17.8, W / 2, H / 2, { n: 14, speed: 760, size: 44, grav: 300, seed: 9 });
+  rain(t, 19.0, '🍜', { n: 16, dur: 2.4, seed: 11 });
+  card(t, 28.6, 29.95, 'icon', 'Saya ada kat sini tau, Broski', 'Klik ikon saya dekat jam untuk buka semula.');
+  burst(t, 28.65, W / 2, H / 2, { n: 14, speed: 760, size: 44, grav: 300, seed: 12 });
+
+  endCard(t);
+
+  // only a 3-frame fade from black at the start, and the usual fade out
+  const fb = Math.max(1 - seg(t, 0, .1), seg(t, DUR - .35, DUR));
+  if (fb > 0) { g.globalAlpha = fb; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+}
+window.DUR = DUR;
+</script>

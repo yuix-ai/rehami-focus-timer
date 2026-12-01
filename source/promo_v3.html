@@ -1,0 +1,341 @@
+<!doctype html><meta charset="utf-8">
+<style>
+@font-face { font-family: "Druk Wide"; src: url("assets/fonts/DrukWideBold.woff2") format("woff2"); font-weight: 700; }
+@font-face { font-family: "Futura Sub"; src: url("assets/fonts/FuturaBoldItalic.woff2") format("woff2"); font-weight: 700; font-style: italic; }
+@font-face { font-family: "Instrument Serif"; src: url("assets/fonts/InstrumentSerif-Italic.woff2") format("woff2"); font-style: italic; }
+html, body { margin: 0; background: #0d0c0a; overflow: hidden; }
+canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// Rehami promo 9:16 (BM) v3.
+// 0 to 3.7 s: the desk scene from the first Rehami promo (14 Oct): monitor full of code, keys lighting up as someone types,
+// the clock racing from 09:00, an empty glass and an untouched lunch box. Rehami opens on the monitor, then the camera
+// zooms into the monitor and the app window grows until it nearly fills the 9:16 frame (no push-ins, nothing cropped).
+// Everything after the intro is the v2 timeline shifted by SH seconds (u = t - SH). Pop-ups and key words sit in the centre.
+const W = 1080, H = 1920, g = document.getElementById('c').getContext('2d');
+const Y = '#FFD700', INK = '#000', SH = 1.0, D0 = 33.6, DUR = D0 + SH;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const out3 = p => 1 - Math.pow(1 - p, 3);
+const io = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+const back = p => { const c = 1.7; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+const life = (t, a, b, inD = .3, outD = .25) => Math.min(out3(seg(t, a, a + inD)), 1 - io(seg(t, b - outD, b)));
+const lerp = (a, b, p) => a + (b - a) * p;
+
+// ---------- assets ----------
+const IMG = {}, R = {};
+const names = ['home_dark', 'setup_light_work', 'setup_deep', 'setup_selami', 'lunch', 'home_dark_running', 'home_light_running',
+  'call_sayang', 'call_abangku', 'call_broski'];
+for (let i = 0; i < 36; i++) names.push('clock_' + String(i).padStart(2, '0'));
+const load = (k, src) => new Promise(r => { const im = new Image(); im.onload = () => { IMG[k] = im; r(); }; im.onerror = r; im.src = src; });
+const FONTS = ['700 40px "Druk Wide"', 'italic 700 40px "Futura Sub"', 'italic 40px "Instrument Serif"'];
+window.ready = Promise.all([
+  ...names.map(n => load(n, 'shots/ms2/' + n + '.png')),
+  ...[...Array(82).keys()].map(i => load('intro' + i, 'shots/intro/i_' + String(i + 1).padStart(3, '0') + '.jpg')),
+  load('icon', 'assets/icon.png'),
+  fetch('shots/ms2/rects.json').then(r => r.json()).then(j => Object.assign(R, j)),
+  ...FONTS.map(f => document.fonts.load(f)),
+]).then(() => { window.fontCheck = FONTS.map(f => f + ' -> ' + document.fonts.check(f) + ' (' + document.fonts.load(f) + ')'); });
+// strict check: the brand faces must be the loaded woff2 files, not a system fallback
+window.fontStatus = () => [...document.fonts].map(f => f.family + ' ' + f.style + ' ' + f.weight + ': ' + f.status);
+
+// ---------- text: brand kit (bold, thick black outline, hard shadow) ----------
+function txt(s, x, y, { font = 'druk', size = 80, color = '#fff', align = 'center', alpha = 1, dy = 0, scale = 1, outline = true, blur = 0 } = {}) {
+  if (alpha <= 0) return;
+  g.save(); g.globalAlpha = alpha; g.translate(x, y + dy); g.scale(scale, scale);
+  g.font = font === 'druk' ? `700 ${size}px "Druk Wide"` : font === 'futura' ? `italic 700 ${size}px "Futura Sub"` : `italic ${size}px "Instrument Serif"`;
+  g.textAlign = align; g.textBaseline = 'alphabetic';
+  if (blur) g.filter = `blur(${blur}px)`;
+  if (outline) { g.fillStyle = 'rgba(0,0,0,.55)'; g.fillText(s, 0, size * .11); g.lineJoin = 'round'; g.lineWidth = size * .14; g.strokeStyle = INK; g.strokeText(s, 0, 0); }
+  g.fillStyle = color; g.fillText(s, 0, 0);
+  g.restore();
+}
+// a key word pops in at the centre of the frame (y = baseline; default puts the word's middle on H/2)
+function word(t, s, a, b, { size = 84, color = Y, y = null } = {}) {
+  const al = life(t, a, b, .22, .2);
+  if (al <= 0) return;
+  const yy = y == null ? H / 2 + size * .36 : y;
+  scrimAt(t, a, b, yy - size * .36, .5);
+  txt(s, W / 2, y == null ? H / 2 + size * .36 : y, { size, color, alpha: al, scale: .8 + .2 * back(seg(t, a, a + .35)), blur: (1 - seg(t, a, a + .18)) * 6 });
+}
+function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+
+// ---------- desk scene (ported from the first promo, src.html) ----------
+function prng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const CODE = [];
+{ const r = prng(7), cols = ['rgba(251,246,238,.30)', 'rgba(255,216,74,.55)', 'rgba(134,232,189,.45)', 'rgba(201,177,255,.45)', 'rgba(251,246,238,.18)'];
+  for (let i = 0; i < 80; i++) { let x = 206 + Math.floor(r() * 4) * 34; const y = 880 + i * 34; const n = 1 + Math.floor(r() * 3);
+    for (let k = 0; k < n; k++) { const w = 40 + r() * 200; CODE.push([x, y, w, cols[Math.floor(r() * cols.length)]]); x += w + 18; if (x > 860) break; } } }
+const MON = { x: 176, y: 846, w: 728, h: 418, cx: 540, cy: 1055 };
+const pad2 = n => String(n).padStart(2, '0');
+const TYPE_END = 2.6;
+function desk(t, alpha) {
+  if (alpha <= 0) return;
+  g.save(); g.globalAlpha = alpha;
+  // screen glow, breathing
+  const gl = .75 + .25 * Math.sin(t * 7);
+  const sg = g.createRadialGradient(540, 1060, 20, 540, 1060, 640);
+  sg.addColorStop(0, `rgba(255,240,184,${.22 * gl})`); sg.addColorStop(1, 'rgba(255,240,184,0)');
+  g.fillStyle = sg; g.fillRect(-200, 500, 1480, 1200);
+  // desk top
+  const dg = g.createLinearGradient(0, 1397, 0, 1920);
+  dg.addColorStop(0, '#211d18'); dg.addColorStop(.35, '#15130f'); dg.addColorStop(1, '#0b0a08');
+  g.fillStyle = dg; g.fillRect(-400, 1397, 1880, 900);
+  g.fillStyle = 'rgba(255,216,74,.18)'; g.fillRect(-400, 1397, 1880, 3);
+  // stand + monitor
+  g.fillStyle = '#1b1917'; g.fillRect(500, 1290, 80, 96);
+  rr(390, 1376, 300, 24, 12); g.fillStyle = '#262321'; g.fill();
+  rr(150, 820, 780, 470, 30); g.fillStyle = '#1b1917'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(255,243,226,.10)'; g.stroke();
+  const scr = g.createLinearGradient(0, 846, 0, 1264); scr.addColorStop(0, '#2c2618'); scr.addColorStop(1, '#14110c');
+  rr(MON.x, MON.y, MON.w, MON.h, 14); g.fillStyle = scr; g.fill();
+  // code scrolling fast while typing, freezes and dims when Rehami opens
+  g.save(); rr(MON.x, MON.y, MON.w, MON.h, 14); g.clip();
+  const off = Math.min(t, TYPE_END) / TYPE_END * 1500;
+  for (const [x, y, w, c] of CODE) { const yy = y - off; if (yy < 830 || yy > 1270) continue; rr(x, yy, w, 14, 7); g.fillStyle = c; g.fill(); }
+  const dim = .6 * out3(seg(t, 2.5, 2.9));
+  if (dim > 0) { g.fillStyle = `rgba(0,0,0,${dim})`; g.fillRect(MON.x, MON.y, MON.w, MON.h); }
+  g.restore();
+  // keyboard: one key lights up per keystroke
+  rr(170, 1452, 740, 214, 26); g.fillStyle = '#1b1917'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(255,243,226,.10)'; g.stroke();
+  const lit = t > .25 && t < TYPE_END ? (Math.floor(t * 9) * 29 + 7) % 48 : -1;
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 12; c++) {
+    rr(196 + c * 58 + (r % 2) * 14, 1476 + r * 46, 46, 36, 9); g.fillStyle = r * 12 + c === lit ? '#FFD700' : '#2a2623'; g.fill();
+  }
+  // the empty glass (nobody drank) and the untouched lunch box
+  g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(120, 1236); g.lineTo(246, 1236); g.lineTo(232, 1397); g.lineTo(134, 1397); g.closePath();
+  g.fillStyle = 'rgba(251,246,238,.04)'; g.fill(); g.lineWidth = 5; g.strokeStyle = 'rgba(251,246,238,.34)'; g.stroke();
+  g.lineCap = 'round';
+  g.beginPath(); g.moveTo(126, 1244); g.lineTo(240, 1244); g.lineWidth = 4; g.strokeStyle = 'rgba(255,240,184,.55)'; g.stroke();
+  g.beginPath(); g.moveTo(142, 1378); g.lineTo(224, 1378); g.lineWidth = 10; g.strokeStyle = 'rgba(251,246,238,.12)'; g.stroke();
+  rr(770, 1316, 210, 81, 18); g.fillStyle = '#262321'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(251,246,238,.18)'; g.stroke();
+  rr(758, 1296, 234, 34, 14); g.fillStyle = '#332f2c'; g.fill(); g.strokeStyle = 'rgba(251,246,238,.20)'; g.stroke();
+  rr(846, 1282, 58, 18, 9); g.fillStyle = '#b98a1c'; g.fill();
+  // status dot on the monitor
+  g.fillStyle = '#FFD700'; g.beginPath(); g.arc(540, 806, 7, 0, Math.PI * 2); g.fill();
+  g.restore();
+}
+// the clock above the monitor races from 09:00 to 17:47 while they type
+function deskClock(t, alpha) {
+  const a = alpha * out3(seg(t, .15, .65));
+  if (a <= 0) return;
+  const p = Math.pow(seg(t, .2, TYPE_END), 2);
+  const m = Math.floor(lerp(540, 17 * 60 + 47, p));
+  txt(`${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`, W / 2, 700, { size: 96, color: '#fff', alpha: a });
+  txt('PETANG DAH NI', W / 2, 762, { font: 'futura', size: 34, color: Y, alpha: a * out3(seg(t, 1.85, 2.15)), outline: true });
+}
+
+// ---------- the app window: nearly full frame, no camera push-in (nothing gets cropped) ----------
+const WIN = { x: 60, y: 42, w: 960, h: 1836 };   // 460x880 app at 2.087x
+const WC = { x: WIN.x + WIN.w / 2, y: WIN.y + WIN.h / 2 };
+const S = WIN.w / 460;
+const cam = () => ({ cx: 230, cy: 440, z: 1 });
+function toScreen(c, px, py) { return [WIN.x + WIN.w / 2 + (px - c.cx) * c.z * S, WIN.y + WIN.h / 2 + (py - c.cy) * c.z * S]; }
+
+// zoom transition: the window sits on the monitor at MINI scale, then grows to full size while the desk flies past
+const MINI = .205, ZA = 3.7, ZB = 4.6;
+function zoomP(t) { return io(seg(t, ZA, ZB)); }
+function zoomXform(t) {
+  const p = zoomP(t);
+  const s = Math.exp(lerp(Math.log(MINI), 0, p));        // exponential scale feels like a steady camera move
+  return { s, cx: 540, cy: lerp(MON.cy, WC.y, p) };
+}
+
+function screenAt(u) {
+  if (u < 7.2) return 'home_dark';
+  if (u < 8.55) return 'intro' + Math.min(81, Math.floor((u - 7.2) * 30 * 1.9));
+  if (u < 9.35) return 'setup_light_work';
+  if (u < 10.3) return 'setup_deep';
+  if (u < 13.0) return 'setup_selami';
+  if (u < 18.9) return 'clock_' + String(Math.floor((u - 13.0) * 12) % 36).padStart(2, '0');
+  if (u < 22.0) return 'lunch';
+  if (u < 23.35) return 'home_dark_running';
+  if (u < 24.9) return 'home_light_running';
+  if (u < 26.95) return 'call_sayang';
+  if (u < 27.95) return 'call_abangku';
+  return 'call_broski';
+}
+const CUTS = [13.0, 18.9, 22.0, 24.9];
+function drawShot(name, c, alpha) {
+  const im = IMG[name]; if (!im) return;
+  g.globalAlpha = alpha;
+  if (name.startsWith('intro')) {          // the loading intro (460x818) is fitted to the window width, letterboxed in its own colour: no crop
+    g.fillStyle = 'rgb(6,4,7)'; g.fillRect(WIN.x, WIN.y, WIN.w, WIN.h);
+    const h = WIN.w * im.height / im.width;
+    g.drawImage(im, WIN.x, WIN.y + (WIN.h - h) / 2, WIN.w, h);
+    return;
+  }
+  const [x, y] = toScreen(c, 0, 0);
+  g.drawImage(im, x, y, 460 * c.z * S, 880 * c.z * S);
+}
+function drawWindow(t, u) {
+  const a = Math.min(out3(seg(t, 2.55, 2.95)), 1 - io(seg(u, 29.9, 30.35)));
+  if (a <= 0) return;
+  const z = zoomXform(t);
+  const s = z.s * (1 - .06 * io(seg(u, 29.9, 30.35))) * (.92 + .08 * out3(seg(t, 2.55, 3.0)));
+  const shake = u > 19.0 && u < 19.7 ? Math.sin(u * 90) * 9 * (1 - seg(u, 19.0, 19.7)) : 0;
+  g.save();
+  g.translate(z.cx + shake, z.cy); g.scale(s, s); g.translate(-WC.x, -WC.y);
+  g.globalAlpha = a;
+  const glow = g.createRadialGradient(WC.x, WC.y, 80, WC.x, WC.y, 1100);
+  const lunchPulse = u > 18.9 && u < 21.9 ? .5 + .5 * Math.sin((u - 18.9) * 9) : 0;
+  glow.addColorStop(0, lunchPulse ? `rgba(255,110,90,${.10 + .14 * lunchPulse})` : 'rgba(255,215,0,.15)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = glow; g.fillRect(WC.x - 1400, WC.y - 1400, 2800, 2800);
+  rr(WIN.x - 4, WIN.y - 4, WIN.w + 8, WIN.h + 8, 64); g.fillStyle = 'rgba(255,243,226,.12)'; g.fill();
+  g.save(); rr(WIN.x, WIN.y, WIN.w, WIN.h, 60); g.clip();
+  g.fillStyle = '#11100e'; g.fillRect(WIN.x, WIN.y, WIN.w, WIN.h);
+  const c = cam();
+  const cur = screenAt(u);
+  let prev = null, mix = 1;
+  for (const k of CUTS) if (u >= k && u < k + .3) { prev = screenAt(k - .01); mix = io(seg(u, k, k + .3)); }
+  if (prev) drawShot(prev, c, a);
+  drawShot(cur, c, a * mix);
+  if (u >= 8.2 && u < 8.55) {
+    const p = io(seg(u, 8.2, 8.55));
+    g.save(); g.beginPath(); g.arc(WC.x, WIN.y + WIN.h * .46, p * 1300, 0, Math.PI * 2); g.clip();
+    drawShot('setup_light_work', c, a); g.restore();
+  }
+  if (u >= 23.35 && u < 23.95) {
+    const p = io(seg(u, 23.35, 23.95));
+    const [sx, sy] = toScreen(c, R.themeHome.x, R.themeHome.y);
+    g.save(); g.beginPath(); g.arc(sx, sy, p * 2300, 0, Math.PI * 2); g.clip();
+    g.globalAlpha = a; g.fillStyle = '#f6f2ea'; g.fillRect(WIN.x, WIN.y, WIN.w, WIN.h);
+    drawShot('home_light_running', c, a); g.restore();
+  }
+  g.restore(); g.restore();
+}
+
+// ---------- the finger ----------
+const TAPS = [[7.05, 'goFocus'], [8.85, 'light'], [9.35, 'deep'], [10.3, 'selami'], [20.6, 'eat'], [23.05, 'themeHome'],
+  [25.75, 'callSayang'], [26.95, 'callAbangku'], [27.95, 'callBroski']];
+const FINGER_ON = [[6.35, 12.4], [19.9, 21.3], [22.35, 23.6], [25.2, 28.5]];
+const FR = 34;   // finger radius, scaled up with the bigger window
+function finger(u, c) {
+  const on = FINGER_ON.find(([a, b]) => u >= a - .3 && u <= b + .3);
+  if (!on) return;
+  const al = life(u, on[0], on[1], .25, .3);
+  if (al <= 0) return;
+  let pos = null;
+  for (let i = 0; i < TAPS.length; i++) {
+    const [tt, key] = TAPS[i];
+    const prev = TAPS[i - 1];
+    if (u <= tt) {
+      const from = prev && prev[0] >= on[0] - .5 ? R[prev[1]] : { x: R[key].x + 60, y: R[key].y + 160 };
+      const p = io(seg(u, tt - .55, tt - .05));
+      pos = { x: lerp(from.x, R[key].x, p), y: lerp(from.y, R[key].y, p) };
+      break;
+    }
+    if (!TAPS[i + 1] || u < TAPS[i + 1][0] - .55) pos = { x: R[key].x, y: R[key].y };
+  }
+  if (!pos) return;
+  const [x, y] = toScreen(c, pos.x, pos.y);
+  const tap = TAPS.find(([tt]) => u >= tt && u < tt + .45);
+  const press = TAPS.find(([tt]) => Math.abs(u - tt) < .12) ? .78 : 1;
+  g.save(); g.globalAlpha = al;
+  if (tap) {
+    const p = seg(u, tap[0], tap[0] + .45);
+    g.strokeStyle = `rgba(255,255,255,${.85 * (1 - p)})`; g.lineWidth = 5; g.beginPath(); g.arc(x, y, FR + p * 60, 0, Math.PI * 2); g.stroke();
+  }
+  g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 22; g.shadowOffsetY = 8;
+  g.fillStyle = 'rgba(255,255,255,.92)'; g.beginPath(); g.arc(x, y, FR * press, 0, Math.PI * 2); g.fill();
+  g.shadowColor = 'transparent'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.25)'; g.stroke();
+  g.restore();
+}
+
+// ---------- Rehami's own reminder card, popping in at the centre of the frame ----------
+function card(t, a, b, emoji, title, body, { cx = W / 2, cy = H / 2, w = 600, scaleUp = 1.5 } = {}) {
+  const al = life(t, a, b, .35, .3);
+  if (al <= 0) return;
+  const h = 112;
+  const pop = (.82 + .18 * back(seg(t, a, a + .4))) * (1 - .06 * io(seg(t, b - .3, b)));
+  g.save(); g.globalAlpha = al; g.translate(cx, cy + (1 - out3(seg(t, a, a + .4))) * 40); g.scale(scaleUp * pop, scaleUp * pop); g.translate(-w / 2, -h / 2);
+  g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 36; g.shadowOffsetY = 12;
+  rr(0, 0, w, h, 30); g.fillStyle = '#1b1917'; g.fill(); g.shadowColor = 'transparent';
+  g.lineWidth = 1.5; g.strokeStyle = 'rgba(255,243,226,.16)'; g.stroke();
+  if (emoji === 'icon' && IMG.icon) g.drawImage(IMG.icon, 22, h / 2 - 26, 52, 52);
+  else { g.font = '44px "Segoe UI Emoji"'; g.textBaseline = 'middle'; g.fillText(emoji, 24, h / 2 + 2); }
+  g.textBaseline = 'alphabetic';
+  const parts = title.split(/(Sayang|Broski)/);
+  let tx = 96; g.fillStyle = '#fbf6ee';
+  for (const p of parts) {
+    if (!p) continue;
+    g.font = /^(Sayang|Broski)$/.test(p) ? 'italic 300 25px "Segoe UI Variable Display", "Segoe UI", sans-serif' : '800 25px "Segoe UI Variable Display", "Segoe UI", sans-serif';
+    g.fillText(p, tx, 50); tx += g.measureText(p).width;
+  }
+  g.fillStyle = 'rgba(251,246,238,.66)'; g.font = '500 20px "Segoe UI Variable Text", "Segoe UI", sans-serif'; g.fillText(body, 96, 82);
+  g.restore();
+}
+// a soft dark pool behind centred pop-ups so they read over the busy app screen
+function scrim(t, a, b, alpha = .55) { scrimAt(t, a, b, H / 2, alpha, 620); }
+function scrimAt(t, a, b, cy, alpha, r = 480) {
+  const al = life(t, a, b, .22, .2) * alpha;
+  if (al <= 0) return;
+  g.save(); g.translate(W / 2, cy); g.scale(1, .45); g.translate(-W / 2, -cy);
+  const sg = g.createRadialGradient(W / 2, cy, 40, W / 2, cy, r);
+  sg.addColorStop(0, `rgba(0,0,0,${al})`); sg.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = sg; g.fillRect(0, cy - r, W, 2 * r);
+  g.restore();
+}
+
+function render(t) {
+  const u = t - SH;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.filter = 'none'; g.globalAlpha = 1;
+  g.fillStyle = '#0d0c0a'; g.fillRect(0, 0, W, H);
+  const bx = 540 + Math.sin(t * .35) * 140, by = 860 + Math.cos(t * .28) * 120;
+  const bg = g.createRadialGradient(bx, by, 40, bx, by, 1000);
+  bg.addColorStop(0, 'rgba(255,200,60,.06)'); bg.addColorStop(1, 'rgba(255,200,60,0)');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+
+  // ---- intro: desk scene, same camera as the window so the zoom flies into the monitor ----
+  const da = Math.min(out3(seg(t, 0, .45)), 1 - seg(t, ZA + .35, ZB - .05));
+  if (da > 0) {
+    const z = zoomXform(t);
+    const k = z.s / MINI;                             // desk scale that keeps the window glued to the monitor
+    const drift = 1 + .05 * io(seg(t, 0, ZA));        // slow push-in while they type
+    const blur = Math.sin(Math.PI * zoomP(t)) * 6;
+    g.save();
+    g.translate(z.cx, z.cy); g.scale(k * drift, k * drift); g.translate(-MON.cx, -MON.cy);
+    if (blur > .3) g.filter = `blur(${blur}px)`;
+    desk(t, da);
+    g.restore(); g.filter = 'none';
+    deskClock(t, Math.min(da, 1 - seg(t, 2.6, 3.0)));
+  }
+
+  drawWindow(t, u);
+  const c = cam();
+
+  // hook over the desk (same words and VO timing as v2)
+  const ha = life(u, .2, 2.95, .35, .35);
+  if (ha > 0) {
+    card(u, .7, 2.95, '💧', 'Sayang. Minumlah air sikit', 'Setegukan dua pun jadi, sayang.', { cy: H / 2, scaleUp: 1.35 });
+  }
+
+  // centred pop-ups get a soft scrim so they read over the app
+  scrim(u, 14.9, 18.85); scrim(u, 28.6, 29.95, .5);
+
+  // (v3 rev: Yui asked for no caption / emphasis words on screen; the bigger app shows those words itself)
+
+  // reminders while the timer runs: one card at a time, centred (under its key word)
+  card(u, 14.9, 16.45, '💧', 'Sayang. Minumlah air sikit', 'Setegukan dua pun jadi, sayang.', { cy: H / 2 });
+  card(u, 16.55, 17.65, '🧍', 'Bangunlah Sayang. Renggangkan badan', 'Bangun, pusing bahu dan jalan seminit.', { cy: H / 2 });
+  card(u, 17.75, 18.85, '👀', 'Mata dah penat tu, Sayang.', 'Pandang jauh kejap, 20 saat.', { cy: H / 2 });
+  card(u, 28.6, 29.95, 'icon', 'Saya ada kat sini tau, Broski', 'Klik ikon saya dekat jam untuk buka semula.', { cy: 960 });
+
+  finger(u, c);
+
+  // end card: unchanged brand fonts (Druk Wide / Futura Bold Italic / Instrument Serif), #FFD700, white, black outline
+  const ea = life(u, 30.2, D0, .5, .45);
+  if (ea > 0 && IMG.icon) {
+    const s = .85 + .15 * back(seg(u, 30.2, 30.65));
+    g.save(); g.globalAlpha = ea; g.translate(W / 2, 700); g.scale(s, s); g.drawImage(IMG.icon, -110, -110, 220, 220); g.restore();
+  }
+  txt('REHAMI', W / 2, 980, { size: 130, color: Y, alpha: ea, blur: (1 - seg(u, 30.2, 30.5)) * 10 });
+  txt('DOWNLOAD KAT GITHUB', W / 2, 1090, { font: 'futura', size: 52, alpha: life(u, 31.05, D0, .35, .45) });
+  txt('github.com/yuix-ai/rehami-lite', W / 2, 1165, { font: 'serif', size: 44, alpha: life(u, 31.4, D0, .35, .45), outline: false });
+
+  const fb = Math.max(1 - seg(t, 0, .25), seg(t, DUR - .35, DUR));
+  if (fb > 0) { g.globalAlpha = fb; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+}
+window.DUR = DUR;
+</script>

@@ -1,0 +1,263 @@
+<!doctype html><meta charset="utf-8">
+<style>
+@font-face { font-family: "Druk Wide"; src: url("assets/fonts/DrukWideBold.woff2") format("woff2"); font-weight: 700; }
+@font-face { font-family: "Futura Sub"; src: url("assets/fonts/FuturaBoldItalic.woff2") format("woff2"); font-weight: 700; font-style: italic; }
+@font-face { font-family: "Instrument Serif"; src: url("assets/fonts/InstrumentSerif-Italic.woff2") format("woff2"); font-style: italic; }
+html, body { margin: 0; background: #0d0c0a; overflow: hidden; }
+canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+// Rehami promo, 16:9, timed to the VO. promo.html?lang=ms (Aisyah) or ?lang=en (Laura). render(t) draws one frame.
+const LANG = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'ms';
+const V = new URLSearchParams(location.search).get('fmt') === 'v';   // 9:16 version
+const cv = document.getElementById('c');
+if (V) { cv.width = 1080; cv.height = 1920; cv.style.width = '1080px'; cv.style.height = '1920px'; }
+const W = 1920, H = 1080;                     // the text layout always lives in 1920x1080 space
+const main = cv.getContext('2d');
+const offCv = document.createElement('canvas'); offCv.width = W; offCv.height = H;
+const off = offCv.getContext('2d');
+let g = main;
+const Y = '#FFD700', INK = '#000';
+
+// every time (seconds) and every word on screen, per language
+const CFG = {
+  ms: {
+    dur: 33.6,
+    T: { hook2: .45, same: 2.0, s1: 2.95, win: 3.05, brand: 3.2, l1: 4.15, l2: 5.1, s2: 6.35, scrSetup: 6.5, s3: 6.6,
+         light: 8.85, deep: 9.35, selami: 10.3, s3e: 12.95, scrClock: 13.1, s4: 13.2, c1: 14.9, c2: 16.55, c3: 17.75, s4e: 18.85,
+         scrLunch: 18.9, s5: 19.05, eat: 20.4, s5e: 21.95, scrHome: 22.0, s6: 22.15, tap: 23.05, day: 23.35, oneTap: 23.6, s6e: 24.95,
+         scrCall: 25.0, s7: 25.15, n1: 25.75, n2: 26.95, n3: 27.95, pick: 29.0, s7e: 29.95, winOut: 30.1, end: 30.15, dl: 31.05, url: 31.4 },
+    S: { h1: 'KERJA SAMPAI', h2: 'LUPA MINUM AIR?', same: 'Sama.', l1: 'rehat sekejap,', l2: 'nanti sambung balik.',
+         k3: 'AYUH FOKUS SEKARANG', r1: '30 min · minum air', r2: '60 min · air + stretch', r3: '15 min · minum air',
+         k4: 'MASA TIMER JALAN', t4: 'REHAMI INGATKAN', t4size: 64,
+         cards: [['💧', 'Sayang. Minumlah air sikit', 'Setegukan dua pun jadi, sayang.'],
+                 ['🧍', 'Bangunlah Sayang. Renggangkan badan', 'Bangun, pusing bahu dan jalan seminit.'],
+                 ['👀', 'Mata dah penat tu, Sayang.', 'Pandang jauh kejap, 20 saat.']],
+         eat: 'PERGI MAKAN!', dark: 'GELAP', light: 'CERAH', oneTap: 'satu tekan je.', k7: 'PANGGIL AKU', pick: 'kau yang pilih.',
+         dl: 'DOWNLOAD KAT GITHUB' },
+    CAPS: [[0.0, 1.7, 'Kerja sampai lupa minum air?'], [2.0, 2.85, 'Sama.'], [3.1, 3.85, 'Ni Rehami.'],
+      [4.15, 6.1, 'Rehat sekejap, nanti sambung balik.'], [6.5, 8.15, 'Tekan Ayuh fokus sekarang,'],
+      [8.35, 10.1, 'lepas tu pilih Light work, Deep work,'], [10.3, 12.8, 'atau Selami lima belas minit.'],
+      [13.2, 14.35, 'Masa timer jalan,'], [14.45, 16.35, 'Rehami ingatkan kau minum air,'],
+      [16.45, 18.6, 'bangun stretch, dan rehatkan mata.'], [19.05, 20.1, 'Pukul dua belas setengah?'],
+      [20.35, 21.75, 'Dia suruh kau pergi makan.'], [22.1, 24.8, 'Nak mod gelap atau cerah, satu tekan je.'],
+      [25.1, 28.75, 'Nak dia panggil kau Sayang, Abangku, atau Broski,'], [29.0, 29.8, 'kau yang pilih.'],
+      [30.2, 30.8, 'Rehami.'], [31.05, 32.7, 'Download kat GitHub sekarang.']],
+  },
+  en: {
+    dur: 32.4,
+    T: { hook2: .45, same: 2.78, s1: 3.6, win: 3.65, brand: 3.75, l1: 4.95, l2: 6.14, s2: 7.3, scrSetup: 7.4, s3: 7.5,
+         light: 9.85, deep: 10.9, selami: 11.66, s3e: 13.85, scrClock: 14.0, s4: 14.05, c1: 15.4, c2: 17.1, c3: 18.3, s4e: 19.6,
+         scrLunch: 19.65, s5: 19.75, eat: 20.8, s5e: 22.0, scrHome: 22.05, s6: 22.15, tap: 22.85, day: 23.15, oneTap: 23.7, s6e: 24.6,
+         scrCall: 24.65, s7: 24.75, n1: 25.75, n2: 26.4, n3: 27.15, pick: 28.0, s7e: 28.85, winOut: 28.9, end: 28.95, dl: 29.9, url: 30.2 },
+    S: { h1: 'WORKING NONSTOP?', h2: 'FORGOT WATER?', same: 'Same.', l1: 'take a short break,', l2: 'then get back to it.',
+         k3: "LET'S FOCUS NOW", r1: '30 min · water', r2: '60 min · water + stretch', r3: '15 min · water',
+         k4: 'WHILE THE TIMER RUNS', t4: 'REHAMI REMINDS YOU', t4size: 54,
+         cards: [['💧', 'Sayang. Drink some water', 'A few sips is enough, sayang.'],
+                 ['🧍', 'Get up, sayang. Stretch it out', 'Stand, roll your shoulders, walk a minute.'],
+                 ['👀', 'Sayang, your eyes are tired.', 'Look far away for 20 seconds.']],
+         eat: 'GO EAT!', dark: 'DARK', light: 'LIGHT', oneTap: 'one tap.', k7: 'CALL ME', pick: 'you pick.',
+         dl: 'DOWNLOAD ON GITHUB' },
+    CAPS: [[0.0, 2.45, 'Working so hard you forget to drink water?'], [2.75, 3.35, 'Same.'], [3.75, 4.6, 'This is Rehami.'],
+      [4.95, 7.15, 'Take a short break, then get back to it.'], [7.55, 9.1, "Press Let's focus now,"],
+      [9.3, 11.45, 'then pick Light work, Deep work,'], [11.65, 13.65, 'or Selami, fifteen minutes.'],
+      [14.0, 15.2, 'While the timer runs,'], [15.2, 17.0, 'Rehami reminds you to drink water,'],
+      [17.0, 19.4, 'stand up and stretch, and rest your eyes.'], [19.8, 20.45, 'Twelve thirty?'],
+      [20.75, 21.7, 'It tells you to go eat.'], [22.15, 24.25, 'Dark mode or light mode, one tap.'],
+      [24.75, 27.7, 'Want it to call you Sayang, Abangku, or Broski?'], [28.0, 28.55, 'You pick.'],
+      [28.95, 29.6, 'Rehami.'], [29.85, 31.45, 'Download it on GitHub now.']],
+  },
+}[LANG];
+const T = CFG.T, S = CFG.S, DUR = CFG.dur;
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const out3 = p => 1 - Math.pow(1 - p, 3);
+const io = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+const back = p => { const c = 1.7; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+const life = (t, a, b, inD = .35, outD = .3) => Math.min(out3(seg(t, a, a + inD)), 1 - io(seg(t, b - outD, b)));
+
+// ---------- images ----------
+const IMG = {};
+const names = ['home_dark', 'setup_light_work', 'setup_deep', 'setup_selami', 'lunch', 'home_light', 'settings_call'];
+for (let i = 0; i < 36; i++) names.push('clock_dark_' + String(i).padStart(2, '0'));
+const load = (k, src) => new Promise(r => { const im = new Image(); im.onload = () => { IMG[k] = im; r(); }; im.onerror = r; im.src = src; });
+window.ready = Promise.all([
+  ...names.map(n => load(n, `shots/${LANG}/${n}.png`)),
+  load('icon', 'assets/icon.png'),
+  document.fonts.load('700 40px "Druk Wide"'), document.fonts.load('italic 700 40px "Futura Sub"'), document.fonts.load('italic 40px "Instrument Serif"'),
+]);
+
+// ---------- text (brand kit: bold, thick black outline, hard drop shadow) ----------
+function txt(s, x, y, { font = 'druk', size = 80, color = '#fff', align = 'left', alpha = 1, dy = 0, scale = 1, outline = true, blur = 0 } = {}) {
+  if (alpha <= 0) return;
+  g.save();
+  g.globalAlpha = alpha;
+  g.translate(x, y + dy); g.scale(scale, scale);
+  g.font = font === 'druk' ? `700 ${size}px "Druk Wide"` : font === 'futura' ? `italic 700 ${size}px "Futura Sub"` : `italic ${size}px "Instrument Serif"`;
+  g.textAlign = align; g.textBaseline = 'alphabetic';
+  if (blur) g.filter = `blur(${blur}px)`;
+  if (outline) {
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillText(s, 0, size * .11);
+    g.lineJoin = 'round'; g.lineWidth = size * .14; g.strokeStyle = INK; g.strokeText(s, 0, 0);
+  }
+  g.fillStyle = color; g.fillText(s, 0, 0);
+  g.restore();
+}
+function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+
+// ---------- the app window on the right ----------
+const WIN = V ? { x: Math.round((1080 - 334) / 2), y: 800, w: 334, h: 640 } : { x: 1215, y: 92, w: 470, h: 899 };
+function screenAt(t) {
+  if (t < T.scrSetup) return 'home_dark';
+  if (t < T.deep) return 'setup_light_work';
+  if (t < T.selami) return 'setup_deep';
+  if (t < T.scrClock) return 'setup_selami';
+  if (t < T.scrLunch) return 'clock_dark_' + String(Math.floor((t - T.scrClock) * 12) % 36).padStart(2, '0');
+  if (t < T.scrHome) return 'lunch';
+  if (t < T.scrCall) return 'home_dark';
+  return 'settings_call';
+}
+function drawWindow(t) {
+  const a = life(t, T.win, T.winOut, .55, .45);
+  if (a <= 0) return;
+  const slide = (1 - out3(seg(t, T.win, T.win + .55))) * 160 + io(seg(t, T.winOut - .45, T.winOut)) * 160;
+  const x = WIN.x + (V ? 0 : slide), y = WIN.y + (V ? slide * .8 : 0), w = WIN.w, h = WIN.h;
+  g.save(); g.globalAlpha = a;
+  const gl = g.createRadialGradient(x + w / 2, y + h / 2, 60, x + w / 2, y + h / 2, 620);
+  gl.addColorStop(0, 'rgba(255,215,0,.16)'); gl.addColorStop(1, 'rgba(255,215,0,0)');
+  g.fillStyle = gl; g.fillRect(x - 600, y - 400, w + 1200, h + 800);
+  rr(x - 3, y - 3, w + 6, h + 6, 34); g.fillStyle = 'rgba(255,243,226,.10)'; g.fill();
+  g.save(); rr(x, y, w, h, 32); g.clip();
+  const cur = screenAt(t);
+  const cuts = [T.scrSetup, T.deep, T.selami, T.scrClock, T.scrLunch, T.scrHome, T.scrCall];
+  let prev = null, mix = 1;
+  for (const c of cuts) if (t >= c && t < c + .25) { prev = screenAt(c - .01); mix = io(seg(t, c, c + .25)); }
+  if (prev && IMG[prev]) { g.globalAlpha = a; g.drawImage(IMG[prev], x, y, w, h); }
+  if (IMG[cur]) { g.globalAlpha = a * mix; g.drawImage(IMG[cur], x, y, w, h); }
+  if (t >= T.day && t < T.scrCall && IMG.home_light) {   // day mode opens in a circle from the sun button
+    const p = io(seg(t, T.day, T.day + .65));
+    const cx = x + w * (241 / 460), cy = y + h * (23 / 880);
+    g.globalAlpha = a; g.save(); g.beginPath(); g.arc(cx, cy, p * 1100, 0, Math.PI * 2); g.clip();
+    g.drawImage(IMG.home_light, x, y, w, h); g.restore();
+  }
+  if (t > T.tap && t < T.tap + .55) {                   // tap ring on the sun button
+    const p = seg(t, T.tap, T.tap + .55), cx = x + w * (241 / 460), cy = y + h * (23 / 880);
+    g.globalAlpha = a * (1 - p); g.strokeStyle = Y; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, 14 + p * 30, 0, Math.PI * 2); g.stroke();
+  }
+  g.restore(); g.restore();
+}
+
+// ---------- recreated Rehami pop-up cards ----------
+function card(t, at, [emoji, title, body], x, y) {
+  const a = life(t, at, T.s4e, .4, .3);
+  if (a <= 0) return;
+  const s = .9 + .1 * back(seg(t, at, at + .45));
+  const w = 660, h = 118;
+  g.save(); g.globalAlpha = a; g.translate(x + w / 2, y + h / 2); g.scale(s, s); g.translate(-w / 2, -h / 2);
+  rr(0, 0, w, h, 30); g.fillStyle = '#1b1917'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = 'rgba(255,243,226,.14)'; g.stroke();
+  g.font = '46px "Segoe UI Emoji"'; g.textBaseline = 'middle'; g.fillText(emoji, 26, h / 2 + 2);
+  g.textBaseline = 'alphabetic'; g.fillStyle = '#fbf6ee'; g.font = '800 27px "Segoe UI Variable Display", "Segoe UI", sans-serif'; g.fillText(title, 100, 52);
+  g.fillStyle = 'rgba(251,246,238,.66)'; g.font = '500 22px "Segoe UI Variable Text", "Segoe UI", sans-serif'; g.fillText(body, 100, 86);
+  g.restore();
+}
+
+function captions(t) {
+  for (const [a, b, s] of CFG.CAPS) {
+    const al = life(t, a, b, .12, .12);
+    if (al > 0) txt(s, V ? 540 : W / 2, V ? 1500 : 1040, { font: 'futura', size: V ? 36 : 34, align: 'center', alpha: al });
+  }
+}
+
+function render(t) {
+  const MW = cv.width, MH = cv.height;
+  g = main;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.filter = 'none'; g.globalAlpha = 1;
+  g.fillStyle = '#0d0c0a'; g.fillRect(0, 0, MW, MH);
+  const bx = (V ? 540 : 640) + Math.sin(t * .35) * 120, by = (V ? 560 : 470) + Math.cos(t * .28) * 60;
+  const bg = g.createRadialGradient(bx, by, 40, bx, by, 900);
+  bg.addColorStop(0, 'rgba(255,200,60,.07)'); bg.addColorStop(1, 'rgba(255,200,60,0)');
+  g.fillStyle = bg; g.fillRect(0, 0, MW, MH);
+  if (V) { g = off; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.filter = 'none'; g.clearRect(0, 0, W, H); }
+
+  // S1 hook
+  let a = life(t, .15, T.s1);
+  txt(S.h1, W / 2, 470, { size: 96, align: 'center', alpha: a, dy: (1 - out3(seg(t, .15, .55))) * 40, blur: (1 - seg(t, .15, .45)) * 8 });
+  a = life(t, T.hook2, T.s1);
+  txt(S.h2, W / 2, 590, { size: 104, color: Y, align: 'center', alpha: a, dy: (1 - out3(seg(t, T.hook2, T.hook2 + .4))) * 40, blur: (1 - seg(t, T.hook2, T.hook2 + .3)) * 8 });
+  a = life(t, T.same, T.s1, .2, .3);
+  txt(S.same, W / 2 + 470, 700, { font: 'serif', size: 96, align: 'center', alpha: a, outline: false, scale: .85 + .15 * back(seg(t, T.same, T.same + .35)) });
+
+  // S2 brand
+  a = life(t, T.brand, T.s2);
+  txt('REHAMI', 150, 520, { size: 150, color: Y, alpha: a, dy: (1 - out3(seg(t, T.brand, T.brand + .4))) * 50, blur: (1 - seg(t, T.brand, T.brand + .3)) * 10 });
+  txt(S.l1, 156, 620, { font: 'serif', size: 72, alpha: life(t, T.l1, T.s2), outline: false });
+  txt(S.l2, 156, 700, { font: 'serif', size: 72, alpha: life(t, T.l2, T.s2), outline: false });
+
+  // S3 presets
+  a = life(t, T.s3, T.s3e);
+  txt(S.k3, 150, 300, { font: 'futura', size: 44, alpha: a, outline: false });
+  const rows = [['LIGHT WORK', S.r1, T.light, T.deep], ['DEEP WORK', S.r2, T.deep, T.selami], ['SELAMI', S.r3, T.selami, 99]];
+  rows.forEach(([n, s, on, off], i) => {
+    const ra = Math.min(a, life(t, T.s3 + .4 + i * .18, T.s3e));
+    const active = t >= on && t < off;
+    const y = 440 + i * 150;
+    txt(n, 150, y, { size: 74, color: active ? Y : '#fff', alpha: ra * (active ? 1 : .42), scale: active ? 1 + .05 * (1 - seg(t, on, on + .25)) : 1 });
+    txt(s, 154, y + 50, { font: 'futura', size: 30, alpha: ra * (active ? .95 : .35), outline: false });
+  });
+
+  // S4 reminders
+  a = life(t, T.s4, T.s4e);
+  txt(S.k4, 150, 300, { font: 'futura', size: 44, alpha: a, outline: false });
+  txt(S.t4, 150, 390, { size: S.t4size, color: Y, alpha: a, dy: (1 - out3(seg(t, T.s4, T.s4 + .4))) * 40 });
+  card(t, T.c1, S.cards[0], 150, 470);
+  card(t, T.c2, S.cards[1], 150, 610);
+  card(t, T.c3, S.cards[2], 150, 750);
+
+  // S5 lunch
+  a = life(t, T.s5, T.s5e);
+  txt('12:30', 150, 560, { size: 230, color: Y, alpha: a, scale: .9 + .1 * back(seg(t, T.s5, T.s5 + .4)) });
+  txt(S.eat, 156, 680, { size: 84, alpha: life(t, T.eat, T.s5e), dy: (1 - out3(seg(t, T.eat, T.eat + .35))) * 30 });
+
+  // S6 day / night
+  a = life(t, T.s6, T.s6e);
+  const day = t >= T.day;
+  txt(S.dark, 150, 470, { size: 120, color: day ? '#fff' : Y, alpha: a * (day ? .4 : 1) });
+  txt(S.light, 150, 610, { size: 120, color: day ? Y : '#fff', alpha: a * (day ? 1 : .4), scale: day ? 1 + .06 * (1 - seg(t, T.day, T.day + .3)) : 1 });
+  txt(S.oneTap, 156, 700, { font: 'serif', size: 68, alpha: life(t, T.oneTap, T.s6e), outline: false });
+
+  // S7 what Rehami calls you
+  a = life(t, T.s7, T.s7e);
+  txt(S.k7, 150, 330, { font: 'futura', size: 44, alpha: a, outline: false });
+  for (const [n, on, off] of [['SAYANG', T.n1, T.n2], ['ABANGKU', T.n2, T.n3], ['BROSKI', T.n3, T.s7e]]) {
+    txt(n, 150, 500, { size: 140, color: Y, alpha: Math.min(a, life(t, on, off, .18, .15)), scale: .82 + .18 * back(seg(t, on, on + .3)) });
+  }
+  txt(S.pick, 156, 610, { font: 'serif', size: 72, alpha: life(t, T.pick, T.s7e), outline: false });
+
+  if (!V) drawWindow(t);
+
+  // S8 end card
+  a = life(t, T.end, DUR, .5, .5);
+  if (a > 0 && IMG.icon) {
+    const s = .85 + .15 * back(seg(t, T.end, T.end + .45));
+    g.save(); g.globalAlpha = a; g.translate(W / 2, 330); g.scale(s, s); g.drawImage(IMG.icon, -95, -95, 190, 190); g.restore();
+  }
+  txt('REHAMI', W / 2, 590, { size: 150, color: Y, align: 'center', alpha: a, blur: (1 - seg(t, T.end, T.end + .3)) * 10 });
+  txt(S.dl, W / 2, 690, { font: 'futura', size: 54, align: 'center', alpha: life(t, T.dl, DUR, .35, .5) });
+  txt('github.com/yuix-ai/rehami-lite', W / 2, 770, { font: 'serif', size: 50, align: 'center', alpha: life(t, T.url, DUR, .35, .5), outline: false });
+
+  if (V) {
+    g = main;
+    drawWindow(t);
+    // the hook and the end card are centred; every other scene is the left text block
+    const centred = t < T.s1 + .05 || t >= T.winOut;
+    if (centred) g.drawImage(offCv, 210, 150, 1500, 750, 40, 700, 1000, 500);
+    else g.drawImage(offCv, 100, 180, 1100, 720, 40, 200, 1000, 655);
+  }
+  captions(t);
+  const fb = Math.max(1 - seg(t, 0, .25), seg(t, DUR - .35, DUR));
+  if (fb > 0) { g.globalAlpha = fb; g.fillStyle = '#000'; g.fillRect(0, 0, MW, MH); g.globalAlpha = 1; }
+}
+window.DUR = DUR;
+</script>
