@@ -1,0 +1,15 @@
+{
+  "name": "rehami-lite",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Rehami Lite: tiny portable focus timer (Tauri). Windows + Mac, no install, no admin.",
+  "scripts": {
+    "dev": "tauri dev",
+    "icons": "tauri icon src-tauri/icons/source.png",
+    "build:win": "tauri build --no-bundle",
+    "build:mac": "tauri build --target universal-apple-darwin --bundles app"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

@@ -1,1 +1,8 @@
+# private production assets for the promo videos (fonts, music, voiceover, logo, screenshots)
 assets/
+
+# app
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+dist/

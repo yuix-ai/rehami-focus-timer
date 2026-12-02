@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost">
+<title>Focus reminder</title>
+<style>
+  @font-face { font-family: "Plus Jakarta Sans"; src: url("fonts/plus-jakarta-sans.woff2") format("woff2"); font-weight: 200 800; }
+  @font-face { font-family: "Plus Jakarta Sans"; src: url("fonts/plus-jakarta-sans-italic.woff2") format("woff2"); font-weight: 200 800; font-style: italic; }
+  :root { color-scheme: dark; --card: #1b1917; --line: rgba(255, 243, 226, .12); --label: #fbf6ee; --label-2: rgba(251, 246, 238, .66); --accent: #ffd84a; }
+  :root[data-theme="light"] { color-scheme: light; --card: #ffffff; --line: rgba(60, 45, 20, .14); --label: #1d1a16; --label-2: rgba(29, 26, 22, .68); }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { font: 14px/1.35 "Plus Jakarta Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .card {
+    position: relative; box-sizing: border-box; margin: 6px; height: calc(100% - 12px);
+    display: flex; align-items: center; gap: 14px; padding: 0 18px;
+    background: var(--card); color: var(--label); border: 1px solid var(--line); border-radius: 26px;
+    cursor: pointer;
+    animation: in .35s cubic-bezier(.2, .8, .2, 1);
+  }
+  .emoji { flex: none; font-size: 34px; line-height: 1; }
+  .text { min-width: 0; flex: 1; }
+  .title { font-size: 15px; font-weight: 800; letter-spacing: -.01em; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .body { color: var(--label-2); margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; }
+  .bar { position: absolute; left: 24px; right: 24px; bottom: 9px; height: 3px; border-radius: 2px; background: rgba(118, 118, 128, .3); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); transform-origin: left; animation: drain 15s linear forwards; }
+  @keyframes in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  @keyframes drain { to { transform: scaleX(0); } }
+  .say { font-style: italic; font-weight: 300; letter-spacing: .01em; } /* the name Rehami calls you: italic and light, never bold */
+  .soft .bar { display: none; }
+  .soft .card { animation: in .35s cubic-bezier(.2, .8, .2, 1), away 6.6s ease-in forwards; }
+  @keyframes away { 0% { opacity: 0; } 5% { opacity: 1; } 55% { opacity: 1; } 100% { opacity: 0; } }
+  .emoji img { width: 40px; height: 40px; border-radius: 11px; display: block; }
+  @media (prefers-reduced-motion: reduce) { .card, .bar i { animation: none; } }
+</style>
+</head>
+<body>
+  <div class="card" id="card" title="Click to dismiss">
+    <div class="emoji" id="emoji"></div>
+    <div class="text"><div class="title" id="title"></div><div class="body" id="body"></div></div>
+    <div class="bar"><i></i></div>
+  </div>
+<script>
+  const q = new URLSearchParams(location.search);
+  if (q.get('theme') === 'light') document.documentElement.dataset.theme = 'light';
+  if (q.get('kind') === 'soft') document.body.classList.add('soft');
+  if (q.get('icon') === '1') { const im = new Image(); im.src = 'icon.png'; im.alt = ''; document.getElementById('emoji').appendChild(im); }
+  else document.getElementById('emoji').textContent = q.get('emoji') || '⏰';
+  function setText(el, text) {
+    el.textContent = '';
+    // what Rehami calls you is wrapped in invisible word-joiners: show it in light italic, never bold
+    text.split(/\u2060([^\u2060]*)\u2060/).forEach((part, i) => {
+      if (!part) return;
+      if (i % 2) { const em = document.createElement('em'); em.className = 'say'; em.textContent = part; el.appendChild(em); }
+      else el.appendChild(document.createTextNode(part));
+    });
+  }
+  setText(document.getElementById('title'), q.get('title') || 'Rehami');
+  setText(document.getElementById('body'), q.get('body') || '');
+  document.getElementById('card').onclick = () => { try { window.__TAURI__.window.getCurrentWindow().close(); } catch { window.close(); } };
+</script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+name: Build Rehami Lite
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      - run: npm run build:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rehami-win
+          path: src-tauri/target/release/rehami.exe
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      - run: npm run build:mac
+      # Ad-hoc signed (no Apple Developer account): first open = right-click > Open.
+      - run: |
+          cd src-tauri/target/universal-apple-darwin/release/bundle/macos
+          ditto -c -k --keepParent Rehami.app "$GITHUB_WORKSPACE/Rehami-mac.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rehami-mac
+          path: Rehami-mac.zip
+
+  # On a version tag (v2.0.0, v2.1.0 ...) put both builds on a GitHub Release, so people can download them.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out }
+      - run: |
+          mv out/Rehami-win/rehami.exe Rehami.exe
+          mv out/Rehami-mac/Rehami-mac.zip Rehami-mac.zip
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Rehami ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            Rehami.exe
+            Rehami-mac.zip
